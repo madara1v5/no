@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alive_ready">جاهز. يبقى نشطاً ليكمل المهام داخل التطبيقات الأخرى</string>
+    <string name="alive_working">ينفّذ مهمة الآن</string>
+    <string name="app_name">مساعد الهاتف</string>
+    <string name="channel_alive">البقاء نشطاً في الخلفية</string>
+    <string name="channel_tasks">نتائج المهام</string>
+    <string name="service_description">"يسمح لمساعد الهاتف بقراءة عناصر الشاشة والضغط والتمرير والكتابة نيابة عنك عندما ترسل له أمراً.
+
+أثناء تنفيذ الأمر فقط تُرسَل نصوص العناصر الظاهرة، ولقطة للشاشة عند الحاجة، إلى Claude عبر مفتاح API الخاص بك. خارج تنفيذ الأوامر لا يقرأ التطبيق شيئاً ولا يرسل شيئاً."</string>
+    <string name="service_summary">ينفّذ أوامرك على الهاتف: يقرأ الشاشة ويضغط ويكتب بدلاً عنك</string>
+</resources>

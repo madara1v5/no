@@ -1,0 +1,6 @@
+# build outputs
+out/
+*.apk
+*.zip
+# signing key: never commit (keep your own copy safe)
+signing/

@@ -35,6 +35,7 @@ public final class Agent {
     private int tokensOut;
     private boolean toldReturn;
     private boolean touched;
+    private int waitStreak;
     private final List<JSONObject> messages = new ArrayList();
     private final List<Obs> obs = new ArrayList();
     private final List<JSONObject> tasks = new ArrayList();
@@ -567,6 +568,9 @@ public final class Agent {
     }
 
     private Result exec(String str, JSONObject jSONObject) throws InterruptedException {
+        if (!"wait".equals(str)) {
+            this.waitStreak = 0;
+        }
         if ("tap".equals(str)) {
             return tap(jSONObject);
         }
@@ -598,10 +602,17 @@ public final class Agent {
             return ok;
         }
         if ("wait".equals(str)) {
+            this.waitStreak++;
+            if (this.waitStreak > 5) {
+                throw new Problem("انتظرتُ عدة مرات والشاشة لم تتغيّر، فتوقفتُ حتى لا أهدر الوقت والاستهلاك. أعد المحاولة، أو افتح المحادثة بنفسك ثم أعطني الأمر.");
+            }
             double max = Math.max(0.3d, Math.min(10.0d, jSONObject.optDouble("seconds", 2.0d)));
             this.host.emit("step", "انتظار " + trimNumber(max) + " ث");
             Thread.sleep((long) (1000.0d * max));
-            return ok("Waited " + trimNumber(max) + " seconds.");
+            String note = this.waitStreak >= 3
+                    ? " You have waited several times in a row and the screen has not changed. Stop waiting. Act on what is on the screen now (tap, type, send), or call done and say what blocked you. Status banners such as 'Waiting for network' do not block the app."
+                    : "";
+            return ok("Waited " + trimNumber(max) + " seconds." + note);
         }
         if ("device_info".equals(str)) {
             this.host.emit("step", "قراءة حالة الهاتف");
@@ -1531,6 +1542,7 @@ public final class Agent {
         this.poisoned = false;
         this.lastApp = "";
         this.toldReturn = false;
+        this.waitStreak = 0;
         this.steps = 0;
         this.tokensOut = 0;
         this.tokensIn = 0;

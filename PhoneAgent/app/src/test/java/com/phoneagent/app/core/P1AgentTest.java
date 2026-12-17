@@ -303,6 +303,15 @@ public class P1AgentTest {
     // ---------------------------------------------------------------- P1-1 thinking blocks
 
     @Test
+    public void endlessWaitingStopsTheTaskAndTellsTheModelToAct() throws Exception {
+        server.responder = (req, idx) -> call("wait", new JSONObject().put("seconds", 0.3d), true);
+        Agent.Outcome o = agent.run("send the message", "voice", cfg());
+        assertTrue("task stops with a clear message", o.message.contains("توقفتُ"));
+        assertTrue("stops after a few waits, not after maxSteps", server.requests.size() <= 7);
+        assertTrue("the model is told to stop waiting", toolResult(server.requests.get(3)).contains("Stop waiting"));
+    }
+
+    @Test
     public void systemPromptChangeStripsThinking() throws Exception {
         server.responder = (req, idx) -> done();
         agent.run("one", "voice", cfg());

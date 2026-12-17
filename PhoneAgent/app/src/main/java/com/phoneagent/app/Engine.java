@@ -40,7 +40,7 @@ public final class Engine implements Host {
     static final String DURASPEED = "com.mediatek.duraspeed";
     private static final List<String> NOTES = new ArrayList();
     private static final String SETUP = "اضغط «إعداد» أعلى المحادثة ونفّذ خطوات «العمل في الخلفية»، ثم أعد الأمر.";
-    public static final String VERSION = "2.3";
+    public static final String VERSION = "2.3.1";
     private static volatile Engine instance;
     private final Agent agent;
     private final Context app;

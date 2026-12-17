@@ -361,6 +361,16 @@
         { type: 'area', key: 'instructions', label: 'تعليمات دائمة', hint: 'يتبعها في كل مهمة', placeholder: 'مثال: استخدم كروم دائماً للبحث، ولا ترسل أي رسالة قبل أن تعرضها عليّ.' },
         { type: 'seg', key: 'voiceLang', label: 'لغة الإدخال الصوتي', options: [['auto', 'لغة الهاتف'], ['ar', 'العربية'], ['en', 'English']] }
       ] },
+      { id: 'away', title: 'الرد التلقائي عند غيابي', rows: [
+        { type: 'autoswitch', label: 'الرد على العملاء عند غيابي', hint: 'يفتح Messenger كل بضع دقائق ويردّ على من راسلك ولم يتلقَّ ردّاً بعد، ويُحيل إليك ما يحتاج قراراً منك. يعمل والهاتف مفتوح وغير مقفل: إن قُفلت الشاشة أثناء الرد ينتهي التشغيل برسالة توضّح ذلك' },
+        { type: 'autostatus' },
+        { type: 'area', key: 'businessInfo', label: 'معلومات نشاطك', hint: 'ما يحتاجه الزبون: ساعات العمل، الأسعار، العنوان، طرق الدفع والتوصيل، وسياسة الاسترجاع. المساعد لا يعرف إلا ما تكتبه هنا، وما ليس فيه يحيله إليك', placeholder: 'مثال: مفتوحون من السبت إلى الخميس من 9 ص إلى 6 م. العنوان: … التوصيل داخل المدينة خلال يومين. الأسعار تبدأ من …' },
+        { type: 'number', key: 'intervalMinutes', label: 'كل كم دقيقة يفتح Messenger', hint: 'بين دقيقتين وستين دقيقة', min: 2, max: 60, unit: 'دقيقة' },
+        { type: 'number', key: 'maxRepliesPerHour', label: 'أقصى عدد ردود في الساعة', hint: 'حدّ أمان: لا يتجاوزه المساعد في الساعة الواحدة. بين 1 و60', min: 1, max: 60, unit: 'رد' },
+        { type: 'number', key: 'dailyTokenBudget', label: 'ميزانية التوكنات اليومية', hint: 'أقصى ما يستهلكه الرد التلقائي في اليوم، ثم يتوقف حتى الغد. بين 20000 و5000000', min: 20000, max: 5000000, unit: 'توكن' },
+        { type: 'toggle', key: 'disclose', label: 'أعرّف نفسي كمساعد آلي', hint: 'في أول ردّ لكل عميل يذكر المساعد أنه آلي، وأن صاحب النشاط يتابع بنفسه عند الحاجة' },
+        { type: 'autolog', label: 'سجل الرد التلقائي', hint: 'آخر 30 حدثاً: الردود المرسلة، والمحادثات التي تحتاج ردّك، وتشغيلات المساعد' }
+      ] },
       { id: 'look', title: 'الواجهة', rows: [
         { type: 'seg', key: 'theme', label: 'المظهر', options: [['system', 'مثل الهاتف'], ['light', 'فاتح'], ['dark', 'داكن']] },
         { type: 'swatch', key: 'accent', label: 'اللون' },
@@ -447,6 +457,13 @@
         r.ok ? h('span', { class: 'okmark', text: r.okText }) : h('span', { class: 'badmark', text: r.badText }),
         r.ok ? null : h('button', { class: 'btn mini', text: r.fix, onclick: r.run })]);
     }
+    if (r.type === 'number') {
+      var numShown = (v === undefined || v === null ? '' : String(v)) + ' ' + r.unit;
+      return h('button', { class: 'row', onclick: function () { openText(r); } }, [rowText(r), h('span', { class: 'val ltr', text: numShown }), h('span', { class: 'chev' }, icon('into'))]);
+    }
+    if (r.type === 'autoswitch') return autoSwitchRow(r);
+    if (r.type === 'autostatus') return autoStatusRow(r);
+    if (r.type === 'autolog') return autoLogRow(r);
     // nav
     return h('button', { class: 'row' + (r.danger ? ' danger' : ''), onclick: r.run }, [rowText(r),
       r.value ? h('span', { class: 'val' + (r.ltr ? ' ltr' : ''), text: r.value }) : null, h('span', { class: 'chev' }, icon('into'))]);
@@ -475,6 +492,7 @@
     settingsSig = now;
     var top = els.page.scrollTop;
     UI.clear(els.page);
+    autoEls = {};   // the away auto-reply rows register their live nodes here while they are drawn
     var secs = sections(st), jump = h('div', { class: 'jump' });
     els.page.appendChild(jump);
     secs.forEach(function (sec) {
@@ -489,6 +507,7 @@
       'يعمل على ' + st.device.model + ' بنظام أندرويد ' + st.device.android + '. ',
       'الخط المستخدم IBM Plex Sans Arabic برخصة SIL Open Font License.'
     ]));
+    refreshAuto();
     els.page.scrollTop = top;
   }
 
@@ -587,9 +606,10 @@
   }
 
   function openText(r) {
-    var area = r.type === 'area';
-    var input = h(area ? 'textarea' : 'input', { class: 'field' + (r.ltr ? ' ltr' : ''), placeholder: r.placeholder || '', autocapitalize: 'off', spellcheck: 'false' });
-    if (!area) input.setAttribute('type', 'text');
+    var area = r.type === 'area', num = r.type === 'number';
+    var input = h(area ? 'textarea' : 'input', { class: 'field' + (r.ltr || num ? ' ltr' : ''), placeholder: r.placeholder || '', autocapitalize: 'off', spellcheck: 'false' });
+    if (!area) input.setAttribute('type', num ? 'number' : 'text');
+    if (num) { input.setAttribute('inputmode', 'numeric'); input.setAttribute('min', r.min); input.setAttribute('max', r.max); }
     input.value = st.settings[r.key] || '';
     var err = h('div', { class: 'err' });
     openSheet(r.label, r.hint || null, [input, err], [
@@ -597,6 +617,11 @@
         var v = input.value.trim();
         if (r.key === 'baseUrl' && v && !/^https?:\/\/[^\s\/]+\S*$/.test(v)) { err.textContent = 'اكتب عنواناً يبدأ بـ https://'; return; }
         if (r.key === 'customModel' && (!v || /\s/.test(v))) { err.textContent = 'اكتب معرّف النموذج، مثل claude-sonnet-5-5'; return; }
+        if (num) {
+          var n = Number(v);
+          if (!/^\d+$/.test(v) || n < r.min || n > r.max) { err.textContent = 'اكتب عدداً صحيحاً بين ' + r.min + ' و' + r.max; return; }
+          set(r.key, n); closeSheet(); renderSettings(true); return;
+        }
         set(r.key, v); closeSheet(); renderSettings(true);
       } },
       { label: 'إلغاء', kind: 'quiet', run: closeSheet }
@@ -633,6 +658,110 @@
       } },
       { label: 'إلغاء', kind: 'quiet', run: closeSheet }
     ]);
+  }
+
+  // ------------------------------------------------------------------ away auto-reply
+  /* Live nodes of the auto-reply rows, drawn again with each settings screen (see renderSettings). */
+  var autoEls = null, autoTimer = null;
+  var AUTO_KIND = { sent: 'تم الرد', flagged: 'يحتاج ردّك', run: 'تشغيل' };
+
+  function two(n) { return n < 10 ? '0' + n : String(n); }
+
+  /* "كل دقيقتين" / "كل 5 دقائق" / "كل 15 دقيقة": the Arabic plural depends on the number. */
+  function everyMinutes(n) {
+    n = Number(n) || 5;
+    if (n === 2) return 'دقيقتين';
+    return n >= 3 && n <= 10 ? n + ' دقائق' : n + ' دقيقة';
+  }
+
+  /* Local time of a log entry; the date is shown too when it is not from today. */
+  function fmtTime(ms) {
+    var d = new Date(ms), hm = two(d.getHours()) + ':' + two(d.getMinutes());
+    if (d.toDateString() === new Date().toDateString()) return hm;
+    return two(d.getDate()) + '/' + two(d.getMonth() + 1) + ' ' + hm;
+  }
+
+  /* The switch. Turning it on or off goes through the engine, which saves it and starts or stops the scheduler. */
+  function autoSwitchRow(r) {
+    var box = h('input', { type: 'checkbox', checked: !!(st && st.settings.autoReply), 'aria-label': r.label, onchange: function () {
+      var v = box.checked;
+      if (st) st.settings.autoReply = v;
+      if (v && st && !st.service) toast('الرد التلقائي يحتاج خدمة إمكانية الوصول');
+      call('setAutoReply', v);
+      setTimeout(refreshAuto, 400);
+    } });
+    if (autoEls) autoEls.box = box;
+    return h('label', { class: 'row' }, [rowText(r), h('span', { class: 'switch' }, [box, h('span')])]);
+  }
+
+  /* Status text and the pause / resume buttons. */
+  function autoStatusRow() {
+    var txt = h('div', { class: 'txt' });
+    if (autoEls) autoEls.status = txt;
+    var pause = h('button', { class: 'btn mini quiet', text: 'إيقاف مؤقت لساعة', onclick: function () { call('pauseAutoReply', 60); toast('أُوقف الرد التلقائي لمدة ساعة'); refreshAuto(); } });
+    var resume = h('button', { class: 'btn mini quiet', text: 'استئناف', onclick: function () { call('pauseAutoReply', 0); toast('استُؤنف الرد التلقائي'); refreshAuto(); } });
+    return h('div', { class: 'row stack' }, [txt, h('div', { style: 'display:flex;gap:.5rem' }, [pause, resume])]);
+  }
+
+  /* The last log entries, newest first. */
+  function autoLogRow(r) {
+    var list = h('div', { class: 'autolog' });
+    if (autoEls) autoEls.log = list;
+    return h('div', { class: 'row stack' }, [rowText(r), list]);
+  }
+
+  function logEntry(e) {
+    var when = e.t ? fmtTime(Number(e.t)) : '';
+    var kind = AUTO_KIND[e.kind] || AUTO_KIND.run;
+    var detail = e.kind === 'run' ? String(e.text || '') : String(e.customer || '') + (e.text ? ': ' + e.text : '');
+    return h('div', { class: 'row', style: 'min-height:0;padding:.6rem 1rem' }, [h('div', { class: 'txt' }, [
+      h('b', { text: kind + (when ? ' · ' + when : '') }),
+      h('small', { dir: 'auto', text: detail })
+    ])]);
+  }
+
+  /* Fills the status and the log from the engine. Called by the timer, after each action, and when the screen is drawn. */
+  function refreshAuto() {
+    if (!autoEls) return;
+    var s = UI.json(call('autoReplyState'), null), cfg = st ? st.settings : {};
+    // the engine answers "{}" when it cannot read its state: that is not a state, so do not show it as "off"
+    if (s && typeof s.enabled !== 'boolean') s = null;
+    if (autoEls.box && s) autoEls.box.checked = s.enabled;
+    if (autoEls.status) {
+      UI.clear(autoEls.status);
+      if (!s) {
+        autoEls.status.appendChild(h('b', { text: 'تعذّر قراءة حالة الرد التلقائي.' }));
+      } else {
+        var head = !s.enabled ? 'متوقف' : s.paused ? 'موقّف مؤقتاً' : 'مفعّل';
+        var lines = [];
+        if (!s.enabled) lines.push('لن يفتح Messenger حتى تفعّله.');
+        else if (s.paused) lines.push('يستأنف وحده' + (s.pausedUntilMs ? ' حتى ' + fmtTime(s.pausedUntilMs) : '') + '.');
+        else lines.push('يفتح Messenger كل ' + everyMinutes(cfg.intervalMinutes) + (s.running ? '، ويعمل الآن.' : '.'));
+        lines.push(s.lastRunMs ? 'آخر تشغيل ' + fmtTime(s.lastRunMs) + (s.lastSummary ? ': ' + s.lastSummary : '') : 'لم يبدأ أي تشغيل بعد.');
+        lines.push('ردود اليوم: ' + (s.repliesToday || 0) + '، وفي آخر ساعة: ' + (s.repliesLastHour || 0) + '.');
+        lines.push('التوكنات اليوم: ' + (s.tokensToday || 0) + ' من ' + (cfg.dailyTokenBudget || 0) + '.');
+        autoEls.status.appendChild(h('b', { text: 'الحالة: ' + head }));
+        lines.forEach(function (t) { autoEls.status.appendChild(h('small', { dir: 'auto', text: t })); });
+      }
+    }
+    if (autoEls.log) {
+      UI.clear(autoEls.log);
+      if (s) {
+        var log = Array.isArray(s.log) ? s.log.slice(0, 30) : [];
+        if (!log.length) autoEls.log.appendChild(h('div', { class: 'meta', text: 'لا توجد أحداث بعد.' }));
+        log.forEach(function (e) { autoEls.log.appendChild(logEntry(e)); });
+      }
+    }
+  }
+
+  /* Refreshes the status every 10 seconds while the settings screen is open and the app is in front. */
+  function startAuto() {
+    stopAuto();
+    autoTimer = setInterval(function () { if (!window.__paused && !document.hidden) refreshAuto(); }, 10000);
+  }
+
+  function stopAuto() {
+    if (autoTimer !== null) { clearInterval(autoTimer); autoTimer = null; }
   }
 
   // ------------------------------------------------------------------ first-run setup
@@ -737,7 +866,8 @@
     els.chat.hidden = v !== 'chat';
     els.settings.hidden = v !== 'settings';
     els.onboard.hidden = v !== 'onboard';
-    if (v === 'settings') { els.page.scrollTop = 0; renderSettings(true); }
+    if (v === 'settings') { els.page.scrollTop = 0; renderSettings(true); startAuto(); }
+    else stopAuto();
     if (v === 'onboard') renderOnboard();
     if (v === 'chat') { els.log.scrollTop = els.log.scrollHeight; grow(); }
   }
@@ -800,7 +930,7 @@
     if (view === 'onboard' && onbStep > 0) { onbStep--; renderOnboard(); return true; }
     return false;
   };
-  window.__refresh = poll;
+  window.__refresh = function () { poll(); if (view === 'settings') refreshAuto(); };
 
   els.chat = buildChat();
   els.settings = buildSettings();

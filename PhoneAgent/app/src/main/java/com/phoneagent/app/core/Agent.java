@@ -24,6 +24,10 @@ public final class Agent {
     private static final int KEEP_MIN = 3;
     private static final int MAX_ELEMENTS = 160;
     private static final String NUDGE = "Continue with the task: call the next tool, or call `done` with your report if it is finished.";
+    /** Mode of the away auto-reply runs (Messenger replies); any other mode is the owner's own task. */
+    public static final String REPLY_MODE = "reply";
+    private static final String NO_ONE_ANSWERS = "No one can answer now. Call flag_for_owner for this customer instead, then continue.";
+    private static final String REFUSED_IN_REPLY = "Refused in auto-reply mode: this needs the owner. Call flag_for_owner for this customer instead, then continue.";
     private Config cfg;
     private final ClaudeClient client;
     private final Device device;
@@ -40,6 +44,10 @@ public final class Agent {
     private final List<Obs> obs = new ArrayList();
     private final List<JSONObject> tasks = new ArrayList();
     private final JSONArray tools = Prompts.tools();
+    private final JSONArray replyTools = Prompts.replyTools();
+    private volatile ReplySink replySink;
+    private boolean replyMode;
+    private boolean refusedForOwner;
     private Screen screen = new Screen();
     private double scale = 1.0d;
     private String lastApp = "";
@@ -60,6 +68,7 @@ public final class Agent {
     public static final class Outcome {
         public boolean stay;
         public int steps;
+        public int tokens;
         public boolean touched;
         public String status = "error";
         public String message = "";
@@ -77,6 +86,21 @@ public final class Agent {
 
         private Obs() {
             this.blocks = new ArrayList();
+        }
+    }
+
+    /** The owner's own conversation, set aside while an auto-reply run works on a fresh one. */
+    private static final class Kept {
+        final List<JSONObject> messages;
+        final List<Obs> obs;
+        final List<JSONObject> tasks;
+        final String lastSystem;
+
+        Kept(List<JSONObject> messages, List<Obs> obs, List<JSONObject> tasks, String lastSystem) {
+            this.messages = messages;
+            this.obs = obs;
+            this.tasks = tasks;
+            this.lastSystem = lastSystem;
         }
     }
 
@@ -111,6 +135,11 @@ public final class Agent {
 
     public int historySize() {
         return this.messages.size();
+    }
+
+    /** Where the reply mode stores notes, flags and sent replies. Safe to call from any thread; never blocks. */
+    public void setReplySink(ReplySink sink) {
+        this.replySink = sink;
     }
 
     public boolean launchBlocked() {
@@ -510,6 +539,10 @@ public final class Agent {
     }
 
     private boolean confirm(String str) throws InterruptedException {
+        if (this.replyMode) {
+            this.refusedForOwner = true;
+            return false;
+        }
         boolean z = !this.device.ownFront();
         String ask = this.host.ask(str, "confirm");
         if (ask == null) {
@@ -524,6 +557,14 @@ public final class Agent {
     }
 
     private Result gate(String str) throws InterruptedException {
+        if (this.replyMode) {
+            // "Confirm every step" waits for the owner, who is away: refuse it like the Guard confirmations.
+            if ("every".equals(this.cfg.confirmMode)) {
+                this.refusedForOwner = true;
+                return fail("Refused in auto-reply mode: this needs the owner.", false);
+            }
+            return null;
+        }
         if ("every".equals(this.cfg.confirmMode) && !confirm("سينفّذ المساعد الخطوة التالية:\n" + str + "\nهل توافق؟")) {
             return fail("The user declined this step. Do not retry it; ask what they want instead, or call done.", false);
         }
@@ -568,6 +609,74 @@ public final class Agent {
     }
 
     private Result exec(String str, JSONObject jSONObject) throws InterruptedException {
+        if (!this.replyMode) {
+            return execTool(str, jSONObject);
+        }
+        if ("ask_user".equals(str)) {
+            return fail(NO_ONE_ANSWERS, false);
+        }
+        this.waitStreak = 0;
+        Result own = replyTool(str, jSONObject);
+        if (own != null) {
+            return own;
+        }
+        this.refusedForOwner = false;
+        Result result = execTool(str, jSONObject);
+        if (this.refusedForOwner) {
+            this.refusedForOwner = false;
+            return fail(REFUSED_IN_REPLY, false);
+        }
+        return result;
+    }
+
+    /** The four customer tools of the reply mode; null for any other tool name. Never blocks on the user. */
+    private Result replyTool(String name, JSONObject in) {
+        if (!"remember_customer".equals(name) && !"recall_customer".equals(name) && !"log_reply".equals(name) && !"flag_for_owner".equals(name)) {
+            return null;
+        }
+        String customer = cut(in.optString("customer", "").trim(), 100);
+        if (customer.length() == 0) {
+            return fail("The customer name is required.", false);
+        }
+        ReplySink s = this.replySink;
+        try {
+            if ("remember_customer".equals(name)) {
+                String note = cut(in.optString("note", "").trim(), 300);
+                if (s != null && note.length() > 0) {
+                    s.customers().remember(customer, note);
+                }
+                return info("Noted.");
+            }
+            if ("recall_customer".equals(name)) {
+                String notes = s == null ? "" : s.customers().recall(customer);
+                return info(notes.length() == 0 ? "No notes about this customer yet." : "Notes about this customer:\n" + notes);
+            }
+            if ("log_reply".equals(name)) {
+                String text = cut(in.optString("text", "").trim(), 2000);
+                if (text.length() == 0) {
+                    return fail("The text of the reply is required.", false);
+                }
+                if (s != null) {
+                    s.sent(customer, text);
+                }
+                return info("Logged the reply to " + customer + ".");
+            }
+            String summary = cut(in.optString("summary", "").trim(), 300);
+            if (s != null) {
+                s.flag(customer, summary);
+            }
+            return info("Flagged for the owner. Tell the customer that a team member will follow up soon.");
+        } catch (RuntimeException e) {
+            this.host.trace("reply store failed: " + stack(e));
+            return fail("The note could not be saved. Carry on with the reply.", false);
+        }
+    }
+
+    private static String cut(String str, int max) {
+        return str.length() > max ? str.substring(0, max) : str;
+    }
+
+    private Result execTool(String str, JSONObject jSONObject) throws InterruptedException {
         if (!"wait".equals(str)) {
             this.waitStreak = 0;
         }
@@ -858,6 +967,11 @@ public final class Agent {
                     risk = Math.max(risk, c);
                 }
             }
+        }
+        if (this.replyMode && risk > 0) {
+            // Nobody is there to confirm: payment and delete controls are refused even when the owner chose money-only confirmation.
+            this.refusedForOwner = true;
+            return fail("Refused in auto-reply mode: this needs the owner.", false);
         }
         boolean equals = "every".equals(this.cfg.confirmMode);
         boolean z2 = risk == 2 || (risk == 1 && !"money".equals(this.cfg.confirmMode));
@@ -1250,6 +1364,10 @@ public final class Agent {
             UiNode[] hh = hitAt(real[0], real[1]);
             UiNode n = hh[0] != null ? hh[0] : hh[1];
             int risk = n == null ? 0 : riskOf(n);
+            if (this.replyMode && risk > 0) {
+                this.refusedForOwner = true;
+                return fail("Refused in auto-reply mode: this needs the owner.", false);
+            }
             boolean need = risk == Guard.MONEY || (risk == Guard.DESTRUCTIVE && !"money".equals(this.cfg.confirmMode));
             Result gate = null;
             if (need) {
@@ -1538,6 +1656,8 @@ public final class Agent {
     public synchronized Outcome run(String str, String str2, Config config) {
         Outcome outcome;
         this.cfg = config;
+        this.replyMode = REPLY_MODE.equals(str2);
+        this.refusedForOwner = false;
         this.touched = false;
         this.poisoned = false;
         this.lastApp = "";
@@ -1547,6 +1667,14 @@ public final class Agent {
         this.tokensOut = 0;
         this.tokensIn = 0;
         this.client.reset();
+        Kept kept = null;
+        if (this.replyMode) {
+            kept = new Kept(new ArrayList<JSONObject>(this.messages), new ArrayList<Obs>(this.obs), new ArrayList<JSONObject>(this.tasks), this.lastSystem);
+            this.messages.clear();
+            this.obs.clear();
+            this.tasks.clear();
+            this.lastSystem = null;
+        }
         outcome = new Outcome();
         String str3 = "[task ended]";
         try {
@@ -1613,6 +1741,16 @@ public final class Agent {
             }
             outcome.touched = this.touched;
             outcome.steps = this.steps;
+            outcome.tokens = this.tokensIn + this.tokensOut;
+            if (kept != null) {
+                this.messages.clear();
+                this.messages.addAll(kept.messages);
+                this.obs.clear();
+                this.obs.addAll(kept.obs);
+                this.tasks.clear();
+                this.tasks.addAll(kept.tasks);
+                this.lastSystem = kept.lastSystem;
+            }
             if (this.tokensIn + this.tokensOut > 0) {
                 this.host.emit("info", "الخطوات: " + this.steps + "، الاستهلاك: " + String.format(Locale.US, "%.1f", Double.valueOf((this.tokensIn + this.tokensOut) / 1000.0d)) + " ألف توكن");
             }
@@ -1631,7 +1769,7 @@ public final class Agent {
             checkStop();
             long currentTimeMillis = System.currentTimeMillis();
             try {
-                send = this.client.send(this.cfg, str, this.tools, this.messages, i, this.listener);
+                send = this.client.send(this.cfg, str, this.replyMode ? this.replyTools : this.tools, this.messages, i, this.listener);
                 int i2 = 0;
                 int i3 = 0;
                 int i4 = 0;
@@ -1719,7 +1857,7 @@ public final class Agent {
     }
 
     private void loop(Outcome outcome) throws InterruptedException, ClaudeClient.ApiException {
-        String system = Prompts.system(this.cfg, vw(), vh());
+        String system = this.replyMode ? Prompts.replySystem(this.cfg, vw(), vh()) : Prompts.system(this.cfg, vw(), vh());
         if (this.lastSystem != null && !this.lastSystem.equals(system)) {
             stripThinking();
             this.host.trace("system prompt changed; earlier thinking removed");

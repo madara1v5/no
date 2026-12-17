@@ -18,7 +18,7 @@ public class App extends Application {
                 try {
                     StringWriter stringWriter = new StringWriter();
                     th.printStackTrace(new PrintWriter(stringWriter));
-                    String str = "Phone Agent 2.3.1 | Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") | " + Build.MANUFACTURER + " " + Build.MODEL + "\nthread: " + thread.getName() + "\n" + stringWriter;
+                    String str = "Phone Agent 2.4 | Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") | " + Build.MANUFACTURER + " " + Build.MODEL + "\nthread: " + thread.getName() + "\n" + stringWriter;
                     if (str.length() > 6000) {
                         str = str.substring(0, 6000);
                     }

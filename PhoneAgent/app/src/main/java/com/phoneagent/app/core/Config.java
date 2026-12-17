@@ -11,8 +11,14 @@ import org.json.JSONObject;
 public final class Config {
     public static final String DEFAULT_BASE = "https://api.anthropic.com";
     public static final String DEFAULT_MODEL = "claude-sonnet-5-5";
+    public final boolean autoReply;
     public final String afterFinish;
     public final String apiKey;
+    public final String businessInfo;
+    public final int dailyTokenBudget;
+    public final boolean disclose;
+    public final int intervalMinutes;
+    public final int maxRepliesPerHour;
     public final String baseUrl;
     public final Set<String> blockedApps = new HashSet();
     public final String confirmMode;
@@ -68,6 +74,12 @@ public final class Config {
             jSONObject.put("resultSeconds", 8);
             jSONObject.put("voiceLang", "auto");
             jSONObject.put("onboarded", false);
+            jSONObject.put("autoReply", false);
+            jSONObject.put("disclose", true);
+            jSONObject.put("businessInfo", "");
+            jSONObject.put("intervalMinutes", 5);
+            jSONObject.put("maxRepliesPerHour", 12);
+            jSONObject.put("dailyTokenBudget", 400000);
             return jSONObject;
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -150,6 +162,12 @@ public final class Config {
         this.instructions = merged.optString("instructions", "").trim();
         this.afterFinish = oneOf(merged.optString("afterFinish"), "auto", "auto", "chat", "stay");
         this.keepAlive = oneOf(merged.optString("keepAlive"), "always", "always", "tasks", "off");
+        this.autoReply = merged.optBoolean("autoReply", false);
+        this.disclose = merged.optBoolean("disclose", true);
+        this.businessInfo = merged.optString("businessInfo", "").trim();
+        this.intervalMinutes = clamp(merged.optInt("intervalMinutes", 5), 2, 60);
+        this.maxRepliesPerHour = clamp(merged.optInt("maxRepliesPerHour", 12), 1, 60);
+        this.dailyTokenBudget = clamp(merged.optInt("dailyTokenBudget", 400000), 20000, 5000000);
         JSONArray optJSONArray = merged.optJSONArray("blockedApps");
         if (optJSONArray != null) {
             for (int i = 0; i < optJSONArray.length(); i++) {

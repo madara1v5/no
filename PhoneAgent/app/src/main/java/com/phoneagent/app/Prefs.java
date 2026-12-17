@@ -167,6 +167,33 @@ public final class Prefs {
         this.sp.edit().putBoolean("bgOk", z).apply();
     }
 
+    /** JSON of ReplyBudget.toJson(); "" when nothing is saved yet. */
+    public String replyBudget() {
+        return this.sp.getString("replyBudget", "");
+    }
+
+    public void saveReplyBudget(String str) {
+        this.sp.edit().putString("replyBudget", str).apply();
+    }
+
+    /** JSON array of the auto-reply log, newest first; "" when nothing is saved yet. */
+    public String replyLog() {
+        return this.sp.getString("replyLog", "");
+    }
+
+    public void saveReplyLog(String str) {
+        this.sp.edit().putString("replyLog", str).apply();
+    }
+
+    /** Auto-reply is paused until this time in ms; 0 when it is not paused. */
+    public long pausedUntil() {
+        return this.sp.getLong("pausedUntil", 0L);
+    }
+
+    public void setPausedUntil(long j) {
+        this.sp.edit().putLong("pausedUntil", j).apply();
+    }
+
     public String crash() {
         return this.sp.getString("crash", "");
     }

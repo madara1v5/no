@@ -428,5 +428,36 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /** Away auto-reply state for the settings screen, as JSON. Empty text when it cannot be read. */
+        @JavascriptInterface
+        public String autoReplyState() {
+            try {
+                return MainActivity.this.engine.autoReplyState();
+            } catch (RuntimeException e) {
+                Engine.note("auto-reply state: " + e);
+                return "";
+            }
+        }
+
+        /** Turns the away auto-reply on or off. The engine keeps the scheduler and the saved setting in step. */
+        @JavascriptInterface
+        public void setAutoReply(boolean on) {
+            try {
+                MainActivity.this.engine.setAutoReply(on);
+            } catch (RuntimeException e) {
+                Engine.note("auto-reply on/off: " + e);
+            }
+        }
+
+        /** Pauses the away auto-reply for the given minutes; zero or less resumes it. */
+        @JavascriptInterface
+        public void pauseAutoReply(int minutes) {
+            try {
+                MainActivity.this.engine.pauseAutoReply(minutes);
+            } catch (RuntimeException e) {
+                Engine.note("auto-reply pause: " + e);
+            }
+        }
     }
 }
